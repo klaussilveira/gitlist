@@ -151,7 +151,7 @@ class CommandLine implements System
     public function getTree(Repository $repository, ?string $hash = 'tip'): Tree
     {
         $hash = $this->resolveHash($hash);
-        $output = $this->run(['manifest', '-v', '--debug', '-r', $hash], $repository);
+        $output = $this->run(['manifest', '-v', '--debug', '-r', $this->buildRevision($hash)], $repository);
 
         return $this->buildTree($repository, $hash, $output);
     }
@@ -159,7 +159,7 @@ class CommandLine implements System
     public function getRecursiveTree(Repository $repository, ?string $hash = 'tip'): Tree
     {
         $hash = $this->resolveHash($hash);
-        $output = $this->run(['manifest', '-v', '--debug', '-r', $hash], $repository);
+        $output = $this->run(['manifest', '-v', '--debug', '-r', $this->buildRevision($hash)], $repository);
 
         return $this->buildTree($repository, $hash, $output);
     }
@@ -188,7 +188,7 @@ class CommandLine implements System
     {
         $hash = $this->resolveHash($hash);
         $delimiter = $this->generateSafeDelimiter();
-        $commitOutput = $this->run(['log', '-T', $this->getCommitFormat($delimiter), '-r', $hash], $repository);
+        $commitOutput = $this->run(['log', '-T', $this->getCommitFormat($delimiter), '-r', $this->buildRevision($hash)], $repository);
         $commits = $this->parseCommitsData($repository, $commitOutput, $delimiter);
         $commit = reset($commits);
 
@@ -196,7 +196,7 @@ class CommandLine implements System
             throw new InvalidCommitException($hash);
         }
 
-        $diffOutput = $this->run(['diff', '--git', '--change', $hash], $repository);
+        $diffOutput = $this->run(['diff', '--git', '--change', $this->buildRevision($hash)], $repository);
         $commit->setRawDiffs($diffOutput);
 
         $fileDiffs = (new Parse())->fromRawBlock($diffOutput);
@@ -239,7 +239,7 @@ class CommandLine implements System
             '-r',
             $range,
             '--',
-            $path,
+            './'.$path,
         ], $repository);
 
         return $this->parseCommitsData($repository, $output, $delimiter);
@@ -260,7 +260,7 @@ class CommandLine implements System
 
     public function getBlame(Repository $repository, string $hash, string $path): Blame
     {
-        $output = $this->run(['annotate', '-cv', '-r', $hash, '--', $path], $repository);
+        $output = $this->run(['annotate', '-cv', '-r', $this->buildRevision($hash), '--', './'.$path], $repository);
         $blameLines = explode(PHP_EOL, $output);
         $annotatedLines = [];
         $commits = [];
@@ -293,7 +293,7 @@ class CommandLine implements System
 
     public function getBlob(Repository $repository, string $hash, string $path): Blob
     {
-        $output = $this->run(['cat', '-r', $hash, '--', $path], $repository);
+        $output = $this->run(['cat', '-r', $this->buildRevision($hash), '--', './'.$path], $repository);
         $blob = new Blob($repository, $hash);
         $blob->setName(basename($path));
         $blob->setContents($output);
@@ -352,7 +352,7 @@ class CommandLine implements System
         $destination = $this->createArchiveDestination($hash, $format);
 
         try {
-            $this->run(['archive', '-r', $hash, '-I', $path, $destination], $repository);
+            $this->run(['archive', '-r', $this->buildRevision($hash), '-I', 'path:'.$path, $destination], $repository);
         } catch (CommandException $exception) {
             if (file_exists($destination)) {
                 unlink($destination);
@@ -541,8 +541,8 @@ class CommandLine implements System
         $hash = $this->resolveHash($hash);
 
         try {
-            $sources = $this->run(['cat', '-r', $hash, '.hgsub'], $repository);
-            $states = $this->run(['cat', '-r', $hash, '.hgsubstate'], $repository);
+            $sources = $this->run(['cat', '-r', $this->buildRevision($hash), '.hgsub'], $repository);
+            $states = $this->run(['cat', '-r', $this->buildRevision($hash), '.hgsubstate'], $repository);
         } catch (CommandException) {
             return [];
         }
@@ -625,6 +625,13 @@ class CommandLine implements System
         return sprintf('"%s"', addcslashes($revision, '\\"'));
     }
 
+    protected function buildRevision(string $hash): string
+    {
+        $name = (string) preg_replace('/[\^~][\^~\d]*$/', '', $hash);
+
+        return sprintf('(%s%s) - wdir()', $this->quoteRevision($name), substr($hash, strlen($name)));
+    }
+
     protected function createArchiveDestination(string $hash, string $format): string
     {
         $directory = sprintf('%s/gitlist-%s', sys_get_temp_dir(), bin2hex(random_bytes(16)));
@@ -648,7 +655,7 @@ class CommandLine implements System
     {
         array_unshift($command, $this->path);
 
-        $process = new Process($command);
+        $process = new Process($command, null, ['HGPLAIN' => '+strictflags']);
         $process->setTimeout(self::DEFAULT_TIMEOUT);
 
         if ($repository) {
@@ -770,7 +777,7 @@ class CommandLine implements System
             }
 
             if ('@' == $file[2]) {
-                $symlinkTarget = $this->run(['cat', '-r', $hash, $file[3]], $repository);
+                $symlinkTarget = $this->run(['cat', '-r', $this->buildRevision($hash), '--', './'.$file[3]], $repository);
                 $symlink = new Symlink($repository, $file[0]);
                 $symlink->setMode($file[1]);
                 $symlink->setName($file[3]);

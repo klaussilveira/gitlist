@@ -689,6 +689,24 @@ class CommandLineTest extends TestCase
         $commandLine->getCommits(new Repository(self::FIXTURE_REPO), '--output');
     }
 
+    public function testIsNotWritingFileThroughOptionLikeDefaultBranch(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $marker = $path.'/injected';
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', 'init');
+        $this->git(['tag', 'base'], $path);
+        $this->git(['update-ref', sprintf('refs/heads/--output=%s', $marker), 'base'], $path);
+        $this->git(['update-ref', '-d', 'refs/heads/master'], $path);
+
+        try {
+            (new CommandLine())->getCommitsBetween(new Repository($path), 'HEAD', 'base', 10);
+            $this->fail('Expected InvalidCommitException');
+        } catch (InvalidCommitException) {
+        }
+
+        $this->assertFileDoesNotExist($marker);
+    }
+
     public function testIsParsingCommitsWithMarkupBreakingMetadata(): void
     {
         $path = $this->createTemporaryRepository();

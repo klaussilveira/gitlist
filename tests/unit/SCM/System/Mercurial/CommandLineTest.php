@@ -9,9 +9,11 @@ use GitList\SCM\Blame;
 use GitList\SCM\Blob;
 use GitList\SCM\Commit\Criteria;
 use GitList\SCM\Commit\Person;
+use GitList\SCM\Exception\CommandException;
 use GitList\SCM\Exception\InvalidCommitException;
 use GitList\SCM\Repository;
 use GitList\SCM\Symlink;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -421,6 +423,163 @@ class CommandLineTest extends TestCase
 
         $this->assertEquals("dashed\n", $commandLine->getBlob($repository, 'tip', '-q')->getContents());
         $this->assertEquals('dashed', $commandLine->getBlame($repository, 'tip', '-q')->getAnnotatedLines()[0]->getContents());
+    }
+
+    public function testIsSearchingForOptionLikeMessageWithoutRunningIt(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $marker = $path.'/injected';
+        $payload = sprintf('--config=alias.log=!touch %s', $marker);
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', $payload);
+
+        $criteria = new Criteria();
+        $criteria->setMessage($payload);
+
+        $commits = (new CommandLine())->searchCommits(new Repository($path), $criteria, 'default');
+
+        $this->assertFileDoesNotExist($marker);
+        $this->assertCount(1, $commits);
+        $this->assertSame($payload, reset($commits)->getSubject());
+    }
+
+    public function testIsSearchingForOptionLikeAuthorWithoutRunningIt(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $marker = $path.'/injected';
+        $payload = sprintf('--config=alias.log=!touch %s', $marker);
+        $this->commit($path, 'a.txt', $payload, 'a@example.com', 'init');
+
+        $criteria = new Criteria();
+        $criteria->setAuthor($payload);
+
+        $commits = (new CommandLine())->searchCommits(new Repository($path), $criteria, 'default');
+
+        $this->assertFileDoesNotExist($marker);
+        $this->assertCount(1, $commits);
+        $this->assertSame('init', reset($commits)->getSubject());
+    }
+
+    public function testIsNotRunningCommandThroughOptionLikeHash(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $marker = $path.'/injected';
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', 'init');
+
+        try {
+            (new CommandLine())->getBlob(new Repository($path), sprintf('--config=alias.cat=!touch %s', $marker), 'a.txt');
+            $this->fail('Expected CommandException');
+        } catch (CommandException) {
+        }
+
+        $this->assertFileDoesNotExist($marker);
+    }
+
+    public function testIsNotReadingServerFileThroughPatternLikePath(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', 'init');
+        file_put_contents($path.'/patterns', "a.txt\n");
+
+        $repository = new Repository($path);
+        $commandLine = new CommandLine();
+        $pattern = sprintf('listfile:%s/patterns', $path);
+
+        $this->assertSame([], $commandLine->getCommitsFromPath($repository, $pattern, 'default'));
+
+        $reads = [
+            [fn () => $commandLine->getBlob($repository, 'tip', $pattern), 'no such file in rev'],
+            [fn () => $commandLine->getBlame($repository, 'tip', $pattern), 'no such file in rev'],
+            [fn () => $commandLine->archive($repository, 'tar', 'tip', $pattern), 'no files match the archive pattern'],
+        ];
+
+        foreach ($reads as [$read, $message]) {
+            try {
+                $read();
+                $this->fail(sprintf('Expected CommandException with "%s"', $message));
+            } catch (CommandException $exception) {
+                $this->assertStringContainsString($message, $exception->getMessage());
+            }
+        }
+    }
+
+    public function testIsReadingTargetOfSymlinksWithOptionOrPatternLikeNames(): void
+    {
+        $path = $this->createTemporaryRepository();
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', 'init');
+        symlink('dashed-target', $path.'/--verbose');
+        symlink('pattern-target', $path.'/re:a.txt');
+        $this->hg(['add', '--', 'path:--verbose', 'path:re:a.txt'], $path);
+        $this->hg(['commit', '--config', 'ui.username=A <a@example.com>', '-m', 'links'], $path);
+
+        $targets = [];
+
+        foreach ((new CommandLine())->getTree(new Repository($path))->getChildren() as $child) {
+            if ($child instanceof Symlink) {
+                $targets[$child->getName()] = $child->getTarget();
+            }
+        }
+
+        ksort($targets);
+
+        $this->assertSame(['--verbose' => 'dashed-target', 're:a.txt' => 'pattern-target'], $targets);
+    }
+
+    #[DataProvider('getWorkingDirectoryRevisions')]
+    public function testIsNotReadingUncommittedFiles(string $hash): void
+    {
+        $path = $this->createTemporaryRepository();
+        $this->commit($path, 'a.txt', 'A', 'a@example.com', 'init');
+        file_put_contents($path.'/.env', "untracked\n");
+
+        $this->expectException(CommandException::class);
+        $this->expectExceptionMessage('empty revision set');
+
+        (new CommandLine())->getBlob(new Repository($path), $hash, '.env');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function getWorkingDirectoryRevisions(): array
+    {
+        return [
+            'hash' => ['ffffffffffffffffffffffffffffffffffffffff'],
+            'number' => ['2147483647'],
+        ];
+    }
+
+    public function testIsNotEvaluatingRevisionAsExpression(): void
+    {
+        $repository = new Repository(self::FIXTURE_REPO);
+        $commandLine = new CommandLine();
+        $hash = 'first(all())';
+
+        $reads = [
+            'tree' => fn () => $commandLine->getTree($repository, $hash),
+            'recursive tree' => fn () => $commandLine->getRecursiveTree($repository, $hash),
+            'commit' => fn () => $commandLine->getCommit($repository, $hash),
+            'blame' => fn () => $commandLine->getBlame($repository, $hash, 'test.json'),
+            'blob' => fn () => $commandLine->getBlob($repository, $hash, 'test.json'),
+            'archive' => fn () => $commandLine->archive($repository, 'tar', $hash),
+        ];
+
+        foreach ($reads as $name => $read) {
+            try {
+                $read();
+                $this->fail(sprintf('Expected CommandException from %s', $name));
+            } catch (CommandException $exception) {
+                $this->assertStringContainsString("unknown revision 'first(all())'", $exception->getMessage());
+            }
+        }
+    }
+
+    public function testIsResolvingAncestorSuffixes(): void
+    {
+        $repository = new Repository(self::FIXTURE_REPO);
+        $commandLine = new CommandLine();
+
+        $this->assertSame('d471ea0b4d78d5296f7c266161ba79f1f0be4927', $commandLine->getCommit($repository, 'tip^')->getHash());
+        $this->assertSame('4447d3262dcd2ec2a122813ae6dcb64b4941a305', $commandLine->getCommit($repository, 'tip~2')->getHash());
     }
 
     public function testIsSearchingCommitsFromDate(): void

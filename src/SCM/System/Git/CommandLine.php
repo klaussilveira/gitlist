@@ -806,7 +806,13 @@ class CommandLine implements System
             return 'HEAD';
         }
 
-        return $this->getDefaultBranch($repository);
+        $branch = $this->getDefaultBranch($repository);
+
+        if (str_starts_with($branch, '-')) {
+            throw new InvalidCommitException($branch);
+        }
+
+        return $branch;
     }
 
     protected function getResolvableHead(Repository $repository): ?string
