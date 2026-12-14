@@ -9,6 +9,7 @@ use GitList\Exception\RepositoryNotFoundException;
 use GitList\Repository;
 use GitList\SCM\Repository as SourceRepository;
 use GitList\SCM\System;
+use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Finder\Finder;
 
 class Index
@@ -26,6 +27,7 @@ class Index
     public function __construct(array $paths, array $excludePaths, string $depth, protected array $systems)
     {
         $finder = new Finder();
+        $excludedDirectories = array_filter(array_map('realpath', array_filter($excludePaths, Path::isAbsolute(...))));
 
         foreach ($paths as $path) {
             $directories = $finder
@@ -36,7 +38,13 @@ class Index
                 ->in($path);
 
             foreach ($directories as $directory) {
-                $repository = new SourceRepository($directory->getRealPath());
+                $realPath = $directory->getRealPath();
+
+                if (array_any($excludedDirectories, fn (string $excluded): bool => Path::isBasePath($excluded, $realPath))) {
+                    continue;
+                }
+
+                $repository = new SourceRepository($realPath);
 
                 try {
                     $system = $this->getSystem($repository);
