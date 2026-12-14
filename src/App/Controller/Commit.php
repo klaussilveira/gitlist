@@ -21,7 +21,7 @@ class Commit
     public function list(Request $request, string $repository, string $commitish): Response
     {
         $page = (int) $request->query->get('page', 1);
-        $perPage = (int) $request->query->get('perPage', $this->perPage);
+        $perPage = max(1, min((int) $request->query->get('perPage', $this->perPage), max(self::MAX_PER_PAGE, $this->perPage)));
 
         $repository = $this->index->getRepository($repository);
         $commits = $repository->getCommits($commitish, $page, $perPage);

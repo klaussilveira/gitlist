@@ -2,6 +2,3 @@ parameters:
     level: max
     paths:
         - src
-    ignoreErrors:
-        - '#Method GitList\\Kernel::configureContainer\(\) is unused.#'
-        - '#Method GitList\\Kernel::configureRoutes\(\) is unused.#'

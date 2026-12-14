@@ -8,6 +8,8 @@ use GitList\SCM\Commit as SourceCommit;
 
 trait CommitGrouping
 {
+    public const MAX_PER_PAGE = 100;
+
     /**
      * @param array<string, SourceCommit> $commits
      *

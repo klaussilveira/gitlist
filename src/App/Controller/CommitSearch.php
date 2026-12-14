@@ -7,7 +7,6 @@ namespace GitList\App\Controller;
 use GitList\App\Form\CriteriaType;
 use GitList\Repository\Index;
 use GitList\SCM\Commit\Criteria;
-use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -49,9 +48,7 @@ class CommitSearch
 
             if ($session instanceof FlashBagAwareSessionInterface) {
                 foreach ($form->getErrors(true) as $error) {
-                    if ($error instanceof FormError) {
-                        $session->getFlashBag()->add('danger', $error->getMessage());
-                    }
+                    $session->getFlashBag()->add('danger', $error->getMessage());
                 }
             }
 

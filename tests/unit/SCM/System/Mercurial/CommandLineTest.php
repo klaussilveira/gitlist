@@ -52,6 +52,14 @@ class CommandLineTest extends TestCase
         $this->assertEquals('foobar', $commandLine->getDescription(new Repository(self::FIXTURE_REPO)));
     }
 
+    public function testIsNotExpandingVariablesInDescription(): void
+    {
+        $path = $this->createTemporaryRepository();
+        file_put_contents($path.'/.hg/hgrc', "[web]\ndescription = \${PATH} PHP_VERSION\n");
+
+        $this->assertSame('${PATH} PHP_VERSION', (new CommandLine())->getDescription(new Repository($path)));
+    }
+
     public function testIsGettingDefaultBranch(): void
     {
         $commandLine = new CommandLine();
@@ -713,9 +721,7 @@ class CommandLineTest extends TestCase
         $this->temporaryRepositories[] = dirname($archive);
         $this->assertFileExists($archive);
 
-        $zip = new ZipArchive();
-        $zip->open($archive);
-        $this->assertEquals(8, $zip->numFiles);
+        $this->assertSame(['.hg_archival.txt', '.hgtags', 'mm/cma.c', 'mm/cma.h', 'old.json', 'src/index.php', 'src/test.php', 'test.json'], $this->getArchivedFiles($archive));
     }
 
     public function testIsArchivingZipWithPath(): void
@@ -725,9 +731,7 @@ class CommandLineTest extends TestCase
         $this->temporaryRepositories[] = dirname($archive);
         $this->assertFileExists($archive);
 
-        $zip = new ZipArchive();
-        $zip->open($archive);
-        $this->assertEquals(2, $zip->numFiles);
+        $this->assertSame(['mm/cma.c', 'mm/cma.h'], $this->getArchivedFiles($archive));
     }
 
     public function testIsArchivingTarball(): void
@@ -1066,6 +1070,28 @@ class CommandLineTest extends TestCase
 
         $this->assertSame([], $commandLine->getAttributes(new Repository(self::FIXTURE_REPO)));
         $this->assertSame([], $commandLine->getNotes(new Repository(self::FIXTURE_REPO), 'tip'));
+    }
+
+    /**
+     * @return string[]
+     */
+    protected function getArchivedFiles(string $archive): array
+    {
+        $zip = new ZipArchive();
+        $zip->open($archive);
+        $files = [];
+
+        for ($index = 0; $index < $zip->numFiles; ++$index) {
+            $name = (string) $zip->getNameIndex($index);
+
+            if (!str_ends_with($name, '/')) {
+                $files[] = substr($name, strlen('tip/'));
+            }
+        }
+
+        sort($files);
+
+        return $files;
     }
 
     protected function createTemporaryRepository(): string

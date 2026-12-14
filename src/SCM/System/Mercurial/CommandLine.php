@@ -71,7 +71,7 @@ class CommandLine implements System
         $path = $repository->getPath();
 
         if (file_exists($path.'/.hg/hgrc')) {
-            $hgrc = parse_ini_file($path.'/.hg/hgrc');
+            $hgrc = parse_ini_file($path.'/.hg/hgrc', false, INI_SCANNER_RAW);
 
             if (is_array($hgrc) && isset($hgrc['description']) && is_string($hgrc['description'])) {
                 return $hgrc['description'];

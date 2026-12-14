@@ -52,6 +52,8 @@ class Blob
 
         $response = new Response($file->getContents());
         $response->headers->set('Content-Type', $file->getMimeType());
+        $response->headers->set('Content-Security-Policy', 'sandbox');
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
 
         if ($file->isBinary()) {
             $disposition = $response->headers->makeDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, $file->getName());
@@ -77,7 +79,7 @@ class Blob
     public function showHistory(Request $request, string $repository, string $commitish): Response
     {
         $page = (int) $request->query->get('page', 1);
-        $perPage = (int) $request->query->get('perPage', $this->perPage);
+        $perPage = max(1, min((int) $request->query->get('perPage', $this->perPage), max(self::MAX_PER_PAGE, $this->perPage)));
 
         $repository = $this->index->getRepository($repository);
         $blob = $repository->getBlob($commitish);
